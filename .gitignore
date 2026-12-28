@@ -5,7 +5,8 @@ log/*.log
 pkg/
 
 spec/dummy/db/*.sqlite3
-spec/dummy/log/*.log
+spec/dummy/log/*
+!spec/dummy/log/.keep
 spec/dummy/tmp/
 spec/dummy/.sass-cache
 
@@ -16,3 +17,7 @@ spec/dummy/.sass-cache
 .ruby-version
 
 coverage
+spec/dummy/storage/
+spec/lib/generators/tmp/
+spec/tmp/
+gemfiles/*.lock
