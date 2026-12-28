@@ -8,7 +8,7 @@ database or exported back to yaml.
 Translation Center was written by [BadrIT](https://github.com/BadrIT/translation_center)
 (Mahmoud Khaled, Khaled Abdelhady and contributors), who keep the original at
 `BadrIT/translation_center`. This repository is a copy of it, ported to
-Rails 8 and Ruby 3.2+, with an RSpec suite and the security fixes listed in
+Rails 8 and Ruby 3.3+, with an RSpec suite and the security fixes listed in
 [CHANGELOG.rdoc](CHANGELOG.rdoc). The `translation_center` gem on
 rubygems.org is BadrIT's 2.0.2 release, not this version.
 
@@ -16,7 +16,7 @@ rubygems.org is BadrIT's 2.0.2 release, not this version.
 
 ## Stack
 
-- Ruby 3.2 or newer (CI runs 3.2, 3.3 and 3.4)
+- Ruby 3.3 or newer (CI runs 3.3 and 3.4)
 - Rails 8.0 or 8.1 (CI runs both)
 - Sprockets (`sprockets-rails`) for the engine's own pages, which use
   jQuery, jQuery UI and Bootstrap 2

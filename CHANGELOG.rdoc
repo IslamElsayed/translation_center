@@ -1,7 +1,7 @@
 == 3.0.0
 
 * Upgrades:
-  * Runs on Rails 8.0 and 8.1 with Ruby 3.2+; drops Rails 3/4
+  * Runs on Rails 8.0 and 8.1 with Ruby 3.3+; drops Rails 3/4
   * audited replaces the abandoned audited-activerecord; Psych replaces ya2yaml
   * Install from GitHub; the rubygems.org gem is BadrIT's 2.0.2
 

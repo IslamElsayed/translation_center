@@ -12,7 +12,7 @@ Gem::Specification.new do |s|
 
   s.files = Dir["{app,config,lib}/**/*"] + ["MIT-LICENSE", "README.md", "CHANGELOG.rdoc"]
 
-  s.required_ruby_version = ">= 3.2"
+  s.required_ruby_version = ">= 3.3"
 
   s.add_dependency "rails", ">= 8.0", "< 8.2"
   s.add_dependency "sprockets-rails", ">= 3.4"
