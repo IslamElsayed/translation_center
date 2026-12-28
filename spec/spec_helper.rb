@@ -1,52 +1,24 @@
-# This file is copied to spec/ when you run 'rails generate rspec:install'
-require 'database_cleaner'
-require 'simplecov'
+ENV["RAILS_ENV"] ||= "test"
 
-SimpleCov.start do
-  add_filter '/config/'
-  add_filter '/spec/'
-  add_group 'Controllers', 'app/controllers'
-  add_group 'Models', 'app/models'
-  add_group 'Helpers', 'app/helpers'
-  add_group 'Libraries', 'lib'
-end
+require_relative "dummy/config/environment"
+require "rspec/rails"
+require "factory_bot_rails"
 
-ENV["RAILS_ENV"] ||= 'test'
-require File.expand_path("../dummy/config/environment.rb",  __FILE__)
+ActiveRecord::Migrator.migrations_paths = [File.expand_path("dummy/db/migrate", __dir__)]
+ActiveRecord::Migration.maintain_test_schema!
+
+# factory_bot_rails looks under Rails.root, which is the dummy app
+FactoryBot.definition_file_paths = [File.expand_path("factories", __dir__)]
+FactoryBot.reload
+
+Dir[File.expand_path("support/**/*.rb", __dir__)].each { |file| require file }
 
 RSpec.configure do |config|
-  ActiveRecord::Base.establish_connection adapter: "sqlite3", database: ":memory:"
-  load 'schema.rb'
-  ActionDispatch::Request
-  require 'rspec/rails'
-  require 'active_record'
-  require 'action_controller/base'
-  require 'factory_girl_rails'
-
-  config.include Rails.application.routes.url_helpers
-  config.include Devise::TestHelpers, type: :controller
-  config.order = "random"
-  config.before(:suite) do
-    DatabaseCleaner.strategy = :transaction
-    DatabaseCleaner.clean_with(:truncation)
-  end
-  config.before(:all) do
-    FactoryGirl.reload
-    # Rails.application.routes.draw { ':controller(/:action)' }
-  end
-  config.before(:each) { DatabaseCleaner.start }
-  config.after(:each) { DatabaseCleaner.clean }
+  config.use_transactional_fixtures = true
+  config.infer_spec_type_from_file_location!
+  config.filter_rails_from_backtrace!
+  config.include FactoryBot::Syntax::Methods
+  config.include Devise::Test::IntegrationHelpers, type: :request
+  config.order = :random
+  Kernel.srand config.seed
 end
-
-class ActionController::TestCase
-  include Devise::TestHelpers
-end
-
-# ActionView::TestCase::TestController.instance_eval do
-#   helper Rails.application.routes.url_helpers#, (append other helpers you need)
-# end
-# ActionView::TestCase::TestController.class_eval do
-#   def _routes
-#     Rails.application.routes
-#   end
-# end
