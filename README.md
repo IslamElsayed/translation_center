@@ -1,237 +1,67 @@
-## Translation Center Status
-[![Code Climate](https://codeclimate.com/github/BadrIT/translation_center.png)](https://codeclimate.com/github/BadrIT/translation_center)
-[![Gem Version](https://badge.fury.io/rb/translation_center.png)](http://badge.fury.io/rb/translation_center)
-[![Dependency Status](https://gemnasium.com/BadrIT/translation_center.png)](https://gemnasium.com/BadrIT/translation_center)
+# Translation Center
 
-## Introduction
+A mountable Rails engine that lets the users of your app translate it
+through a web interface. Translators propose translations and vote on them,
+admins accept them, and the accepted translations can be served from the
+database or exported back to yaml.
 
-Translation Center is a multi lingual web engine for Rails 3 apps. It builds a translation center community with translators and admins from your system users.
+Translation Center was written by [BadrIT](https://github.com/BadrIT/translation_center)
+(Mahmoud Khaled, Khaled Abdelhady and contributors), who keep the original at
+`BadrIT/translation_center`. This repository is a copy of it, ported to
+Rails 8 and Ruby 3.2+, with an RSpec suite and the security fixes listed in
+[CHANGELOG.rdoc](CHANGELOG.rdoc). The `translation_center` gem on
+rubygems.org is BadrIT's 2.0.2 release, not this version.
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/view_keys.png "View category translations")
+![View category translations](samples/view_keys.png)
 
-## Translation Center can be used by:
+## Stack
 
-###App Users
-Contribute in translating your app in different locales using easy web interface.
-
-###Rails Developers
-Avoid updating many yaml files as you will just use the easy web interface to manage translations.
-
-###Site Admin
-Manage all app translations; collect stats, accept, add, edit, remove translations...etc
-
+- Ruby 3.2 or newer (CI runs 3.2, 3.3 and 3.4)
+- Rails 8.0 or 8.1 (CI runs both)
+- Sprockets (`sprockets-rails`) for the engine's own pages, which use
+  jQuery, jQuery UI and Bootstrap 2
+- [Devise](https://github.com/heartcombo/devise), or your own
+  `authenticate_user!` and `current_user` (see below)
+- [acts_as_votable](https://github.com/ryanto/acts_as_votable) for votes and
+  [audited](https://github.com/collectiveidea/audited) for the activity log
+- HAML views
 
 ## Features
 
-  * Different roles: translators and admins
-  * Add new locales easily
-  * Support right-to-left and left-to-right translations
-  * Detect new translation keys in code and store them in DB for users to translate
-  * Inspect translation keys from your application view directly
-  * Import and Export translations in yaml format
-  * Switch translations backend between DB and yaml
-  * Admin dashboard for languages status and activity
-  * Users can vote up translations
-  * Default translation in English for keys
+- Translators and admins, taken from your own user model
+- Records each key the app looks up, so it can be translated
+- Right-to-left and left-to-right languages
+- An inspector that marks keys on your app's pages and links to them
+- yaml import and export
+- Translations served from yaml or from the database
+- A dashboard with per-language progress and an activity log
 
-## Getting started
-
-TranslationCenter works with Rails 3.1 onwards. You can add it to your Gemfile with:
+## Installation
 
 ```ruby
-gem 'translation_center'
+# Gemfile
+gem "devise"
+gem "translation_center", github: "IslamElsayed/translation_center"
 ```
 
-Run bundle install command.
-
-TranslationCenter depends on Devise, so make sure you installed it successfully https://github.com/plataformatec/devise#starting-with-rails
-
-After you install TranslationCenter and add it to your Gemfile, you need to run the generator:
-
-```ruby
-rails generate translation_center:install en ar de
+```bash
+bundle install
+bin/rails generate translation_center:install en ar de
+bin/rails db:migrate
 ```
 
-This will add three languages to the translation center, you need to add them in the config/translation_center.yaml
+The install generator copies:
 
-```ruby
-development:
-  lang:
-    en: 
-      name: 'English'
-      direction: 'ltr'
-    ar:
-      name: 'Arabic'
-      direction: 'rtl'
-    de:
-      name: 'German'
-      direction: 'ltr'
-```
+- the migrations for the categories, keys and translations tables, with one
+  status column per language you list (English only if you list none)
+- a migration for the `votes` table (acts_as_votable)
+- the `audited` migration
+- `config/translation_center.yml`
+- `app/assets/images/translation_center_logo.png`, which you can replace
 
-if you don't supply languages for the generator it will support only English.
+List the same languages in `config/translation_center.yml`:
 
-And run the migrations
-
-```ruby
-rake db:migrate
-```
-
-Add this line to the translator model (typically `User`)
-
-```ruby
-acts_as_translator
-```
-
-And then run this rake to get all current translations to the db
-```ruby
-rake translation_center:synch
-```
-
-and change the `translator_type` in `translation_center.yml` to the translator model name (if it is `User` keep it commented)
-
-```ruby
-# tranlator_type: 'User'
-```
-
-In routes file add 
-
-```ruby
-mount TranslationCenter::Engine => "/translation_center"
-```
-
-By default, all users are admins, you need to define who is the translation center admin. Admin can accept translations, manage translation keys and do more things. To define your admin, you need to override User#can_admin_translations? method like the following....
-
-```ruby
-def can_admin_translations?
-  self.email == 'admin@tc.com'
-end
-```
-
-## How to use
-
-Add new key to your views, for example:
-
-```ruby
-t('posts.index.title')
-```
-
-When you visit the page where this key is rendered, a new translation key will be stored with name 'index.title' under category 'posts'.
-You then visit the TranslationCenter and translate the key (by default translations added by admins are considered accepted).
-
-To migrate translations from TranslationCenter database to yaml files
-
-```ruby
-rake translation_center:db2yaml
-```
-
-To migrate translations from yaml files to TranslationCenter database 
-
-```ruby
-rake translation_center:yaml2db
-```
-
-If you want to export or import just one locale, provide the locale as an attribute to the rakes, for example:
-
-```ruby
-rake translation_center:yaml2db[ar]
-```
-
-Or you could use the Controls section in the Dashboard page to run these rakes
-
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/controls_shot.png "View category translations")
-
-Imported translations should have a translator. You can edit translator identifier (usually email address) in `translation_center.yml` The rake task `yaml2db` will create this user if it doesn't exist.
-
-```ruby
-yaml_translator_identifier: 'coder@tc.com'
-```
-
-The imported translations status will be accepted by default. If you want to disable this, comment the following line in `translation_center.yaml`
-
-```ruby
-yaml2db_translations_accepted: true
-```
-
-You can control the translations source by changing the value of `i18n_source` in `translation_center.yaml`
-
-```ruby
-i18n_source: 'yaml' # can be db or yaml; default is yaml
-```
-
-##Without Devise
-
-If your application doesn't use devise for authentication then you have to
-provide helper named `current_user` that returns the current user in the session and a before_filter named `authenticate_user!` that redirects a user
-to login page if not already signed in.
-
-You also need to add these methods in an initialize, for example `translation_authentication.rb` :
-```ruby
-module TranslationCenter
-  class ApplicationController < ActionController::Base
-
-    # current_user is needed in views
-    helper_method :current_user
-
-    def authenticate_user!
-      # redirect to login if user not signed in
-    end
-
-    def current_user
-      # write code that returns the current user in session
-    end
-
-  end
-end  
-```
-
-**Email attribute:** 
-
-Translation Center assumes that the translator model (for example `User`) has an `email` attribute, this attribute is used when showing translations, activity log in dashboard and updating existing translations.
-
-If your `User` model has no `email` attribute then change the `identifier_type` in your `translation_center.yml` to a unique attribute of your translator model (`User`), for example to use username instead of email:
-
-```ruby
-  identifier_type: 'username' # Uncomment and change the identifier if your User model has no email attribute
-```
-
-
-
-##Inspector
-
-Another nice option is the inspector that allows the users to go directly to the key from your application view.
-Just set `inspector` option in `translation_center.yml` to `all` if you want to inspect all keys otherwise set it to `missing` to inspect only untranslated keys, and then add this line to your `application.css`
-
-```ruby
-*= require translation_center/inspector
-```
-
-and this line to your `application.js`
-
-```ruby
-//= require translation_center/inspector
-```
-
-Now when you reload your page you will see a small icon beside your keys.
-
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/inspector_shot.png "Inspected keys")
-
-In the previous image, if you click on the icon of 'Betrachten', you will be directed to the key page, where you can add/edit translations directly.
-
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/inspector_visit_key.png "Visit a key from inspector")
-
-
-##Add new language
-
-If you want to add a language to the translation center, you need to run the generator:
-
-```ruby
-rails g translation_center:add_lang es fr
-rake db:migrate
-```
-
-You will also need to add the language to config/translation_center.yml
-
-```ruby
+```yaml
 development:
   lang:
     en:
@@ -245,49 +75,212 @@ development:
       direction: 'ltr'
 ```
 
-##Screen Shots
+The engine sets `I18n.available_locales` to these languages when the app
+boots.
 
-When you visit `/translation_center` you will see the list of all categories and how many keys they have.
+Mark your user model as the translator and mount the engine:
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/categories_screen.png "Listing Categories")
+```ruby
+class User < ApplicationRecord
+  devise :database_authenticatable
+  acts_as_translator
+end
+```
 
-Click on category to view all the keys, keys are divided into untranslated (has no translations), pending (has translations but not approved yet), translated (has accepted translations)
+```ruby
+# config/routes.rb
+mount TranslationCenter::Engine => "/translation_center"
+```
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/view_keys.png "View a category")
+Your app needs a `root` route, because the engine's layout links back to
+`main_app.root_path`.
 
+Then load your existing yaml translations into the database:
 
-Click on a key to view all translations for that key, then you can add or edit your translation for that key, users can also vote for translations.
+```bash
+bin/rails translation_center:synch
+```
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/many_translations.png "View a translation key")
+### Admins
 
-As an admin you can accept pending translations that have been added by other users, you can also edit and remove keys.
+Every translator is an admin until you say otherwise. Admins can accept,
+unaccept and delete translations, rename and delete keys, delete categories,
+and use the dashboard. Override `can_admin_translations?` on the translator
+model:
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/accept_pending.png "Accept pending")
+```ruby
+def can_admin_translations?
+  admin?
+end
+```
 
-Admin also can view the dashboard to know the status of every language
+Requests from translators who are not admins get a 403 on those actions.
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/dashboard.png "Dashboard")
+### Without Devise
 
-or monitor activity of changes to translations.
+The engine's controllers call `authenticate_user!` as a before action and
+use `current_user`. If you don't use Devise, define both on
+`TranslationCenter::ApplicationController`, for example from a
+`config.to_prepare` block, and expose `current_user` with `helper_method`.
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/activity.png "Activity")
+### Translator model and identifier
 
-##Video
+`translator_type` (default `User`) names the translator model, and
+`identifier_type` (default `email`) names the attribute shown for a
+translator in the activity log and on translations. Set either in
+`config/translation_center.yml` if yours differ.
 
-Watch it on YouTube.
-http://www.youtube.com/watch?v=BTy6ZI31JmU
+## Configuration
 
+`config/translation_center.yml` has one section per environment. It is read
+with yaml aliases and ERB. Without the file the engine uses its defaults and
+prints a warning.
 
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Record looked-up keys and apply `i18n_source` and the inspector |
+| `lang` | English only | Languages, with display name and direction |
+| `i18n_source` | `yaml` | `db` serves accepted translations from the database |
+| `inspector` | `missing` | `all`, `missing` or `off` |
+| `save_default_translation` | `true` | Store the titleized key name as the English translation of a new key |
+| `accept_admin_translations` | `true` | Translations written by admins are accepted directly |
+| `yaml_translator_identifier` | `coder@tc.com` | The translator imported yaml translations belong to; created if missing |
+| `yaml2db_translations_accepted` | `true` | Imported yaml translations are accepted |
+| `identifier_type` | `email` | See above |
+| `translator_type` | `User` | See above |
 
-## Credits
+## Usage
 
-![BadrIT](http://www.badrit.com/images/logo-main.png)
+With `enabled: true`, a lookup such as `t("posts.index.title")` stores the
+key `posts.index.title` in the category `posts`. A key with one segment goes
+into `general`. The `scope:` and `count:` options are included in the stored
+name (`posts.index.title.one` / `.other`).
 
-Translation Center is maintained and developed by [BadrIT](http://badrit.com/)
+Translators then open `/translation_center`, pick the language they are
+translating to, and add translations. A key is *untranslated* with no
+translations in a language, *pending* with translations but none accepted,
+and *translated* once one is accepted.
 
-## Support
+With `i18n_source: db`, `I18n.t` answers from the accepted translation in the
+database, interpolating `%{name}` from the options and falling back to the
+`default:` option. A key with nested keys returns a hash of their
+translations. Pass `yaml: true` to read from yaml anyway.
 
-Help us make this engine better by submitting any bugs or enhancments in the issues page for this project.
-We also added an error page that will appear to you if any error goes with translation_center.
+### Import and export
 
-![Alt text](https://raw.github.com/BadrIT/translation_center/master/samples/support.png "Support")
+```bash
+bin/rails translation_center:yaml2db       # yaml -> db, all languages
+bin/rails translation_center:yaml2db[ar]   # one language
+bin/rails translation_center:db2yaml       # db -> config/locales/<lang>.yml
+bin/rails translation_center:synch         # asks before clearing the db, then both
+```
+
+`db2yaml` writes only accepted translations, and overwrites
+`config/locales/<lang>.yml`. Admins can run both from the dashboard's
+Controls section too.
+
+![Dashboard controls](samples/controls_shot.png)
+
+### Inspector
+
+The inspector marks keys on your app's own pages with a badge that links to
+the key in the translation center. Set `inspector` to `all` to mark every
+key, or `missing` to mark only keys with no translation. Then load its
+assets in your app. They need Sprockets and jQuery:
+
+```css
+/* app/assets/stylesheets/application.css */
+/*= require translation_center/inspector */
+```
+
+```js
+// app/assets/javascripts/application.js
+//= require jquery
+//= require translation_center/inspector
+```
+
+With `inspector: all`, translations come back from `I18n.t` wrapped in a
+`<span class="tc-inspector-key">`. The translation inside the span is
+HTML-escaped, except for keys ending in `_html`, following the Rails
+convention.
+
+![Inspected keys](samples/inspector_shot.png)
+
+### Adding a language
+
+```bash
+bin/rails generate translation_center:add_lang es pt-BR
+bin/rails db:migrate
+```
+
+Then add the languages to `config/translation_center.yml`. Hyphenated
+locales get an underscored column (`pt_br_status`). A language that already
+has a column is skipped.
+
+## Structure
+
+```
+app/controllers/translation_center/   categories, translation keys, translations, dashboard (center)
+app/models/translation_center/        Category, TranslationKey, Translation, ActivityQuery
+app/views/translation_center/         HAML pages and the .js.haml responses the UI's Ajax calls render
+app/assets/                           the engine UI (jQuery, Bootstrap 2) and the inspector
+lib/translation_center.rb             configuration loading
+lib/translation_center/engine.rb      the hooks into Active Record, Action View and I18n
+lib/translation_center/translation_helpers.rb    the I18n backend hook and the inspector markup
+lib/translation_center/translations_transfer.rb  yaml2db and db2yaml
+lib/generators/translation_center/    install and add_lang
+spec/dummy/                           a Rails 8 app with Devise that the specs run against
+```
+
+The engine prepends a module to `I18n::Backend::Base#translate`, which is
+where keys are recorded and database translations are served. A second
+module, prepended to Action View's translation helper, adds the inspector's
+attributes to Rails' "translation missing" span. Each key stores its status
+in one column per language (`en_status`, `de_status`, ...), which is why
+adding a language needs a migration.
+
+## Development
+
+```bash
+bundle install
+bundle exec rspec
+```
+
+The specs run against `spec/dummy` with SQLite and need nothing else. To run
+them on Rails 8.0:
+
+```bash
+BUNDLE_GEMFILE=gemfiles/rails_8_0.gemfile bundle install
+BUNDLE_GEMFILE=gemfiles/rails_8_0.gemfile bundle exec rspec
+```
+
+To look at the UI, start the dummy app and sign up at `/users/sign_up`:
+
+```bash
+cd spec/dummy
+bin/rails db:prepare
+bin/rails server
+```
+
+Its development config enables the center with `inspector: all`.
+
+## Screenshots
+
+These are from the original project; the UI has not changed.
+
+| | |
+| --- | --- |
+| Categories | ![Listing categories](samples/categories_screen.png) |
+| A key's translations | ![A translation key](samples/many_translations.png) |
+| Accepting a pending translation | ![Accept pending](samples/accept_pending.png) |
+| Dashboard | ![Dashboard](samples/dashboard.png) |
+| Activity | ![Activity](samples/activity.png) |
+
+## Credits and license
+
+Translation Center was created and maintained by
+[BadrIT](https://github.com/BadrIT). Mohamed Magdy started the RSpec suite;
+Islam Elsayed contributed the Rails 4 upgrade and test coverage upstream
+(BadrIT/translation_center#65) and did the Rails 8 port in this repository.
+
+MIT. See [MIT-LICENSE](MIT-LICENSE).
