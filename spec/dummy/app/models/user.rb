@@ -1,13 +1,10 @@
-class User < ActiveRecord::Base
-  # Include default devise modules. Others available are:
-  # :token_authenticatable, :confirmable,
-  # :lockable, :timeoutable and :omniauthable
-  devise :database_authenticatable, :registerable,
-         :recoverable, :rememberable, :trackable, :validatable
-
-  # Setup accessible (or protected) attributes for your model
-  # attr_accessible :email, :password, :password_confirmation, :remember_me
-  # attr_accessible :title, :body
-
+class User < ApplicationRecord
+  devise :database_authenticatable, :registerable, :validatable
   acts_as_translator
+
+  # The engine lets every translator administer by default; the dummy app
+  # restricts it to flagged users so the specs can check both sides.
+  def can_admin_translations?
+    admin?
+  end
 end
