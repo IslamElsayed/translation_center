@@ -1,6 +1,10 @@
 Description:
-    Run this generator to get the needed migrations and initializer to build the translation center
+    install: copies the migrations (translation center, acts_as_votable,
+    audited) and config/translation_center.yml into the app. Pass the
+    languages to support; English is the default.
 
-Example:
-    rails generate translation_center:install
+    add_lang: adds the status column for one or more new languages.
 
+Examples:
+    bin/rails generate translation_center:install en ar de
+    bin/rails generate translation_center:add_lang fr pt-BR

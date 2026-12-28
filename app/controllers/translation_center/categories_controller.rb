@@ -1,33 +1,32 @@
-require_dependency "translation_center/application_controller"
-
 module TranslationCenter
   class CategoriesController < ApplicationController
-    before_filter :can_admin?, only: [ :destroy ]
-    before_filter :set_page_number, except: :destroy
+    FILTERS = %w[untranslated translated pending all].freeze
+
+    before_action :require_admin, only: :destroy
+    before_action :set_page_number, except: :destroy
 
     # GET /categories
-    # GET /categories.json
     def index
       @categories = Category.all
-  
+
       respond_to do |format|
-        format.html # index.html.erb
+        format.html
         format.json { render json: @categories }
       end
     end
-  
+
     # GET /categories/1
-    # GET /categories/1.json
     def show
       @category = Category.find(params[:id])
-      session[:current_filter] = params[:filter] || session[:current_filter]
-      @keys = @category.send("#{session[:current_filter]}_keys", session[:lang_to]).offset(@page - 1).limit(TranslationKey::PER_PAGE)
-      @untranslated_keys_count = @category.untranslated_keys(session[:lang_to]).count
-      @translated_keys_count = @category.translated_keys(session[:lang_to]).count
-      @pending_keys_count = @category.pending_keys(session[:lang_to]).count
+      session[:current_filter] = params[:filter] if FILTERS.include?(params[:filter])
+      @keys = current_page_of_keys
+      @untranslated_keys_count = @category.untranslated_keys(lang_to).count
+      @translated_keys_count = @category.translated_keys(lang_to).count
+      @pending_keys_count = @category.pending_keys(lang_to).count
       @all_keys_count = @untranslated_keys_count + @translated_keys_count + @pending_keys_count
+
       respond_to do |format|
-        format.html # show.html.erb
+        format.html
         format.js
       end
     end
@@ -35,23 +34,29 @@ module TranslationCenter
     # GET /categories/1/more_keys.js
     def more_keys
       @category = Category.find(params[:category_id])
-      @keys = @category.send("#{session[:current_filter]}_keys", session[:lang_to]).offset(@page - 1).limit(TranslationKey::PER_PAGE)
+      @keys = current_page_of_keys
+
       respond_to do |format|
-        format.js { render 'keys' }
+        format.js { render "keys" }
       end
     end
 
-  
     # DELETE /categories/1
-    # DELETE /categories/1.json
     def destroy
-      @category = Category.find(params[:id])
-      @category.destroy
-  
+      Category.find(params[:id]).destroy
+
       respond_to do |format|
         format.html { redirect_to categories_url }
         format.json { head :no_content }
       end
+    end
+
+    private
+
+    def current_page_of_keys
+      @category.keys_for(session[:current_filter], lang_to)
+               .offset((@page - 1) * TranslationKey::PER_PAGE)
+               .limit(TranslationKey::PER_PAGE)
     end
   end
 end

@@ -1,52 +1,49 @@
 module TranslationCenter
-  class Category < ActiveRecord::Base
-    # attr_accessible :name
+  class Category < ApplicationRecord
     has_many :translation_keys, dependent: :destroy
-
     alias_method :keys, :translation_keys
 
-    # validations
     validates :name, presence: true, uniqueness: true
 
-    # gets how much complete translation of category is in a certain language
+    # How much of the category is translated in +lang+, as a whole percentage.
     def complete_percentage_in(lang)
-      if self.keys.blank?
-        100
-      else
-        accepted_keys = accepted_keys(lang)
-        100 * accepted_keys.count / self.keys.count
-      end
+      return 100 if keys.empty?
+
+      100 * accepted_keys(lang).count / keys.count
     end
 
-    # gets the keys accepted in a certain language that belong to a category
+    # keys with an accepted translation in +lang+
     def accepted_keys(lang)
-      self.keys.translated(lang)
+      keys.translated(lang)
     end
     alias_method :translated_keys, :accepted_keys
 
-    # gets the keys that have no translations in the language
+    # keys with no translations in +lang+
     def untranslated_keys(lang)
-      self.keys.untranslated(lang)
+      keys.untranslated(lang)
     end
 
-    # gets the keys that have no translations in the language
+    # keys with translations in +lang+, none of them accepted
     def pending_keys(lang)
-      self.keys.pending(lang)
+      keys.pending(lang)
     end
 
-    def all_keys(lang)
-      self.keys
+    def all_keys(_lang = nil)
+      keys
     end
 
-    # returns a name that is better for presentation
+    # keys matching one of the filters the category page offers
+    def keys_for(filter, lang)
+      case filter.to_s
+      when "translated" then translated_keys(lang)
+      when "pending" then pending_keys(lang)
+      when "all" then all_keys
+      else untranslated_keys(lang)
+      end
+    end
+
     def view_name
-      self.name.titleize
-    end
-
-    private
-
-    def category_params
-      params.require(:category).permit(:name)
+      name.titleize
     end
   end
 end

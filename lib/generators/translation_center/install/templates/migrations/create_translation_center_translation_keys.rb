@@ -1,4 +1,4 @@
-class CreateTranslationCenterTranslationKeys < ActiveRecord::Migration
+class CreateTranslationCenterTranslationKeys < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
   def change
     create_table :translation_center_translation_keys do |t|
       t.string :name

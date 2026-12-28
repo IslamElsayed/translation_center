@@ -8,6 +8,8 @@ en:
         actions:
             are_you_sure: "Are you sure ?"
         back_to_app: "Back To App"
+        errors:
+            one_translation_per_lang_per_key: "already has a translation by this translator for this key"
         categories: 
             category: 
                 complete: Complete

@@ -1,133 +1,125 @@
 module TranslationCenter
-
-  # Return the default translator by building and returning the translator object
+  # Finds the translator that owns translations imported from yaml, creating
+  # it if needed. Returns nil if it cannot be saved.
   def self.prepare_translator
+    identifier = CONFIG["identifier_type"]
+    value = CONFIG["yaml_translator_identifier"]
 
-    translator = TranslationCenter::CONFIG['translator_type'].camelize.constantize.where(TranslationCenter::CONFIG['identifier_type'] => TranslationCenter::CONFIG['yaml_translator_identifier']).first
-    
-    # if translator doesn't exist then create him
-    if translator.blank?
-      translator = TranslationCenter::CONFIG['translator_type'].camelize.constantize.new
-      translator.send "#{TranslationCenter::CONFIG['identifier_type']}=", TranslationCenter::CONFIG['yaml_translator_identifier']
-      begin
-        translator.save(validate: false)
-        # needed if the user is using confirmable with devise
-        translator.update_attribute(:confirmed_at, Time.now) if translator.attributes.has_key?('confirmed_at')
-      rescue
-        translator = nil
-      end
-    end
+    translator = translator_class.find_by(identifier => value)
+    return translator if translator
+
+    translator = translator_class.new
+    translator.public_send("#{identifier}=", value)
+    translator.save(validate: false)
+    # needed if the user is using confirmable with devise
+    translator.update_attribute(:confirmed_at, Time.current) if translator.has_attribute?(:confirmed_at)
     translator
+  rescue ActiveRecord::ActiveRecordError
+    nil
   end
 
-  def self.included(base)
-    base.class_eval do
-      alias_method_chain :translate, :adding if(TranslationCenter::CONFIG['enabled'])
-    end
-  end
+  # The full key name, including the scope and the plural suffix that I18n
+  # would pick for +count+.
+  def self.complete_key(key, options)
+    complete_key = options[:scope].present? ? "#{Array(options[:scope]).join('.')}.#{key}" : key.to_s
 
-  # wraps a span if inspector option is set to all
-  def wrap_span(translation, translation_key)
-    # put the inspector class if inspector is all and the key doesn't belongs to translation_center
-    if TranslationCenter::CONFIG['inspector'] == 'all' && translation_key.name.to_s.split('.').first != 'translation_center'
-      "<span class='tc-inspector-key' data-locale='#{I18n.locale}' data-type='#{translation_key.status(I18n.locale)}' data-id='#{translation_key.id}'> #{translation} </span>".html_safe
-    else
-      translation
-    end
-  end
-
-  # make sure the complete key is build using the options such as scope and count
-  def prepare_key(key, options)
-    complete_key  = key
-
-    # if a scope is passed in options then build the full key
-    complete_key = options[:scope].present? ? "#{options[:scope].to_s}.#{complete_key}" : complete_key
-
-    # add the correct count suffix
-    if options[:count].present? && options[:count] == 1
-      complete_key = "#{complete_key}.one"
-    elsif options[:count].present? && options[:count] != 1
-      complete_key = "#{complete_key}.other"
+    if options[:count].present?
+      complete_key = "#{complete_key}.#{options[:count] == 1 ? 'one' : 'other'}"
     end
     complete_key
   end
 
-  def translate_with_adding(locale, key, options = {})
-    # handle calling translation with a blank key
-    # or translation center tables don't exist
-    return translate_without_adding(locale, key, options) if key.blank? || !ActiveRecord::Base.connection.table_exists?('translation_center_translation_keys')
+  def self.inspectable?(translation_key)
+    translation_key.name.to_s.split(".").first != "translation_center"
+  end
 
-    complete_key = prepare_key(key, options) # prepare complete key
+  # Wraps a translated string in a span the inspector can find, when the
+  # inspector is set to "all". The string is escaped unless the key follows
+  # the Rails convention for HTML translations (ending in _html or .html):
+  # translations are written by translators, and the span is marked safe.
+  def self.wrap_span(translation, translation_key)
+    return translation unless translation.is_a?(String)
+    return translation unless CONFIG["inspector"] == "all" && inspectable?(translation_key)
 
-    # add the new key or update it
-    translation_key = TranslationCenter::TranslationKey.find_or_create_by(name: complete_key)
-    #  UNCOMMENT THIS LATER TO SET LAST ACCESSED AT
-    # translation_key.update_attribute(:last_accessed, Time.now)
+    content = translation_key.name.to_s.match?(/(\b|_|\.)html\z/) ? translation : ERB::Util.html_escape(translation)
+    locale = I18n.locale
+    "<span class='tc-inspector-key' data-locale='#{locale}' data-type='#{translation_key.status(locale)}' data-id='#{translation_key.id}'> #{content} </span>".html_safe
+  end
 
-    # save the default value (Which is the titleized key name as the translation) if the option is enabled and no translation exists for that key in the db
-    translation_key.create_default_translation if TranslationCenter::CONFIG['save_default_translation'] && translation_key.translations.in(:en).empty? && !translation_key.has_children?
+  def self.tables_ready?
+    TranslationKey.table_exists?
+  rescue ActiveRecord::ActiveRecordError
+    false
+  end
 
-    # if i18n_source is set to db and not overriden by options then fetch from db
-    if TranslationCenter::CONFIG['i18n_source']  == 'db' && options.delete(:yaml).blank?
-      val = translation_key.accepted_translation_in(locale).try(:value) || options[:default]
-      # replace variables in a translation with passed values
-      options.each_pair{ |key, value| val.gsub!("%{#{key.to_s}}", value.to_s) } if val.is_a?(String)
+  # Prepended to I18n::Backend::Base. Records every key that is looked up,
+  # and serves translations from the database when i18n_source is "db".
+  module I18nBackend
+    def translate(locale, key, options = {})
+      return super unless CONFIG["enabled"]
+      return super unless (key.is_a?(String) || key.is_a?(Symbol)) && key.present?
+      return super unless TranslationCenter.tables_ready?
 
-      if val.blank? && !translation_key.has_children?
+      options = options.dup
+      from_yaml = options.delete(:yaml)
+      complete_key = TranslationCenter.complete_key(key, options)
+
+      translation_key = TranslationKey.find_or_create_by(name: complete_key)
+
+      # store the titleized key name as the English translation if there is none yet
+      if CONFIG["save_default_translation"] && !translation_key.has_children? && translation_key.translations.in(:en).empty?
+        translation_key.create_default_translation
+      end
+
+      if CONFIG["i18n_source"] == "db" && from_yaml.blank?
+        translate_from_db(locale, complete_key, translation_key, options)
+      else
+        TranslationCenter.wrap_span(super(locale, key, options), translation_key)
+      end
+    end
+
+    private
+
+    def translate_from_db(locale, complete_key, translation_key, options)
+      value = translation_key.accepted_translation_in(locale)&.value
+      value = default(locale, complete_key, options[:default], options) if value.nil? && options.key?(:default)
+      value = interpolate_values(value, options) if value.is_a?(String)
+
+      if value.blank? && !translation_key.has_children?
         throw(:exception, I18n::MissingTranslation.new(locale, complete_key, options))
       elsif translation_key.has_children?
-        # TODO should use ancestors for keys
-        return translation_key.children_translations(locale)
+        translation_key.children_translations(locale)
+      else
+        TranslationCenter.wrap_span(value, translation_key)
       end
-      wrap_span(val, translation_key)
-    else
-      translation_value = translate_without_adding(locale, key, options)
-      translation_value.class == Hash ? translation_value : wrap_span(translation_value, translation_key)
+    end
+
+    # Replaces each %{name} with the matching option, leaving unknown ones.
+    def interpolate_values(value, options)
+      options.reduce(value) { |result, (name, replacement)| result.gsub("%{#{name}}", replacement.to_s) }
     end
   end
 
+  # Prepended to ActionView::Helpers::TranslationHelper, so the span Rails
+  # renders for a missing translation carries what the inspector needs.
+  module MissingTranslationInspector
+    private
 
-  # load tha translation config
-  if FileTest.exists?("config/translation_center.yml")
-    TranslationCenter::CONFIG = YAML.load_file("config/translation_center.yml")[Rails.env]
-    # identifier is by default email
-    TranslationCenter::CONFIG['identifier_type'] ||= 'email'
-    TranslationCenter::CONFIG['translator_type'] ||= 'User'
-  else
-    puts "WARNING: translation_center will be using default options if config/translation_center.yml doesn't exists"
-    TranslationCenter::CONFIG = {'enabled' => false, 'inspector' => 'missing', 'lang' => {'en' => {'name' => 'English', 'direction' => 'ltr'}}, 'yaml_translator_identifier' => 'coder@tc.com', 'i18n_source' => 'yaml', 'yaml2db_translations_accepted' => true,
-                                'accept_admin_translations' => true,  'save_default_translation' => true, 'identifier_type' => 'email', 'translator_type' => 'User' }
-  end
-  I18n.available_locales = TranslationCenter::CONFIG['lang'].keys
+    def missing_translation(key, options)
+      html = super
+      return html unless CONFIG["enabled"] && CONFIG["inspector"] != "off" && ActionView::Base.debug_missing_translation
 
-end
+      locale = options[:locale] || I18n.locale
+      keys = I18n.normalize_keys(locale, key, options[:scope])
+      return html if keys[1].to_s == "translation_center"
 
-# override html_message to add a class to the returned span
-module I18n
-  class MissingTranslation
-    module Base
-      # added another class to be used
-      def html_message
-        category = keys.first
-        key = keys.last.to_s.gsub('_', ' ').gsub(/\b('?[a-z])/) { $1.capitalize }
-        translation_key = keys
-        # remove locale
-        translation_key.shift
+      translation_key = TranslationKey.find_by(name: keys.drop(1).join("."))
+      return html unless translation_key
 
-        translation_key = TranslationCenter::TranslationKey.find_by_name(translation_key.join('.'))
-        # don't put the inspector class if inspector is off or the key belongs to translation_center
-        if TranslationCenter::CONFIG['inspector'] == 'off' || category == 'translation_center'
-          %(<span class="translation_missing" title="translation missing: #{keys.join('.')}">#{key}</span>)
-        else
-          %(<span class="translation_missing tc-inspector-key" data-locale='#{I18n.locale}' data-type="#{translation_key.status(I18n.locale)}" data-id="#{translation_key.id}" title="translation missing: #{keys.join('.')}">#{key}</span>)
-        end
-      end
-
+      content_tag("span", keys.last.to_s.titleize,
+                  class: "translation_missing tc-inspector-key",
+                  title: "translation missing: #{keys.join('.')}",
+                  data: { locale: locale, type: translation_key.status(locale), id: translation_key.id })
     end
   end
 end
-
-I18n::Backend::Base.send :include, TranslationCenter
-
-
-

@@ -1,35 +1,30 @@
-require_dependency "translation_center/application_controller"
-
 module TranslationCenter
   class TranslationKeysController < ApplicationController
-    before_filter :get_translation_key, except: [ :search ]
-    before_filter :can_admin?, only: [ :destroy, :update ]
+    before_action :set_translation_key, except: :search
+    before_action :require_admin, only: %i[destroy update]
 
-    # POST /translation_keys/1/update_translation.js
+    # POST /translation_keys/1/update_translation.json
     def update_translation
-      @translation = current_user.translation_for @translation_key, session[:lang_to]
-      @key_before_status = @translation_key.status(session[:lang_to])
-      respond_to do |format|
-        # only admin can edit accepted translations
-        if (current_user.can_admin_translations? || !@translation.accepted?) && !params[:value].to_s.strip.blank?
-          # use yaml.load to handle arrays
-          @translation.update(value: YAML.load(params[:value].strip), status: 'pending')
-          # translation added by admin is considered the accepted one as it is trusted
-          @translation.accept if current_user.can_admin_translations? && CONFIG['accept_admin_translations']
-          format.json {render json: { value: @translation.value, status: @translation.key.status(@translation.lang), key_before_status: @key_before_status  } }
-        else
-          format.any {render nothing: true}
-        end 
+      @translation = current_user.translation_for(@translation_key, lang_to)
+      @key_before_status = @translation_key.status(lang_to)
+      value = params[:value].to_s.strip
+
+      # only admins can edit accepted translations
+      if value.present? && (can_admin? || !@translation.accepted?)
+        @translation.update(value: parse_value(value), status: Translation::PENDING)
+        # a translation added by an admin is trusted, so it is accepted directly
+        @translation.accept if can_admin? && CONFIG["accept_admin_translations"]
+        render json: { value: @translation.value, status: @translation.key.status(@translation.lang), key_before_status: @key_before_status }
+      else
+        head :ok
       end
     end
 
-    # GET /translation_keys/translations
+    # GET /translation_keys/1/translations.js
     def translations
-      if params[:sort_by] == 'votes'
-        @translations = @translation_key.translations.in(session[:lang_to]).sorted_by_votes
-      else
-        @translations = @translation_key.translations.in(session[:lang_to]).order('created_at DESC')
-      end
+      @translations = @translation_key.translations.in(lang_to)
+      @translations = params[:sort_by] == "votes" ? @translations.sorted_by_votes : @translations.order(created_at: :desc)
+
       respond_to do |format|
         format.js
       end
@@ -38,56 +33,59 @@ module TranslationCenter
     # GET /translation_keys/1
     def show
     end
-    
-    # PUT /translation_keys/1
-    # PUT /translation_keys/1.json
+
+    # PUT /translation_keys/1.json -- renames the key
     def update
-      params[:value].to_s.strip!
-      @old_value = @translation_key.category.name
-      respond_to do |format|
-        if !params[:value].blank? && @translation_key.update_attribute(:name, params[:value])
-          format.json { render json: {  new_value: @translation_key.name, new_category: @translation_key.category.name, old_category: @old_value, key_id: @translation_key.id } }
-        else
-          format.json { render json: @translation_key.errors, status: :unprocessable_entity }
-        end
+      name = params[:value].to_s.strip
+      old_category = @translation_key.category.name
+
+      if name.present? && @translation_key.update(name: name)
+        render json: { new_value: @translation_key.name, new_category: @translation_key.category.name,
+                       old_category: old_category, key_id: @translation_key.id }
+      else
+        @translation_key.errors.add(:name, :blank) if name.blank?
+        render json: @translation_key.errors, status: :unprocessable_content
       end
     end
-  
+
     # DELETE /translation_keys/1
-    # DELETE /translation_keys/1.json
     def destroy
       @category = @translation_key.category
       @translation_key_id = @translation_key.id
-      @key_status = @translation_key.status(session[:lang_to])
+      @key_status = @translation_key.status(lang_to)
       @translation_key.destroy
-  
+
       respond_to do |format|
         format.js
-        format.html {redirect_to @category, notice: I18n.t('translation_center.translation_keys.destroyed_successfully')}
+        format.html { redirect_to @category, notice: I18n.t("translation_center.translation_keys.destroyed_successfully") }
       end
     end
 
-    # GET /translation_keys/search.json
+    # GET /translation_keys/search?search_key_name=a.b  -- jumps to that key
+    # GET /translation_keys/search.json?query=a         -- names containing "a"
     def search
-      # if full name provided then get the key and redirect to it, otherwise return similar in json
-      if params[:search_key_name].present?
-        @translation_key = TranslationKey.find_by_name(params[:search_key_name])
-      else
-        @key_names = TranslationKey.where('name LIKE ?', "%#{params[:query]}%")
-      end
-
       respond_to do |format|
-        format.html { redirect_to @translation_key}
-        format.json { render json: @key_names.map(&:name) }
+        format.html { redirect_to TranslationKey.find_by!(name: params[:search_key_name].to_s) }
+        format.json do
+          pattern = "%#{TranslationKey.sanitize_sql_like(params[:query].to_s)}%"
+          render json: TranslationKey.where("name LIKE ?", pattern).pluck(:name)
+        end
       end
     end
 
-    protected
+    private
 
-    def get_translation_key
-      id = params[:translation_key_id] || params[:id]
-      @translation_key = TranslationKey.find(id)
+    def set_translation_key
+      @translation_key = TranslationKey.find(params[:translation_key_id] || params[:id])
     end
-    
+
+    # A value written as a yaml list ("- a\n- b") is stored as an array, the
+    # way array translations are; anything else is kept as the text typed.
+    def parse_value(value)
+      parsed = YAML.safe_load(value)
+      parsed.is_a?(Array) ? parsed : value
+    rescue Psych::Exception
+      value
+    end
   end
 end

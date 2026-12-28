@@ -1,63 +1,72 @@
-require_dependency "translation_center/application_controller"
-
 module TranslationCenter
   class CenterController < ApplicationController
+    # the TranslationCenter methods the dashboard's manage form may run
+    MANAGE_ACTIONS = %w[yaml2db db2yaml].freeze
 
-    before_filter :can_admin?, only: [ :dashboard, :search_activity, :manage ]
-    before_filter :set_page_number, only: [ :dashboard, :search_activity ]
+    before_action :require_admin, only: %i[dashboard search_activity manage]
+    before_action :set_page_number, only: %i[dashboard search_activity]
+    before_action :require_supported_lang, only: %i[set_language_from set_language_to]
 
-    # set language user translating from
+    # GET /set_language_from?lang=xx
     def set_language_from
-      session[:lang_from] = params[:lang].to_sym
-      I18n.locale = session[:lang_from]
-      render nothing: true
+      session[:lang_from] = params[:lang].to_s
+      head :ok
     end
 
-    # set language user translating to
+    # GET /set_language_to?lang=xx
     def set_language_to
-      session[:lang_to] = params[:lang].to_sym
-      
+      session[:lang_to] = params[:lang].to_s
+
       respond_to do |format|
-        format.html { redirect_to root_url } 
-        format.js { render nothing: true }
+        format.html { redirect_to root_url }
+        format.js { head :ok }
       end
     end
 
     def dashboard
       @stats = TranslationKey.langs_stats
       @langs = @stats.keys
-
-      # build an empty activity query
       @activity_query = ActivityQuery.new(params[:activity_query])
-
-      #TODO perpage constant should be put somewhere else
-      @translations_changes = @activity_query.activities.offset(Translation::CHANGES_PER_PAGE * (@page - 1)).limit(Translation::CHANGES_PER_PAGE)
-      @total_pages = (@activity_query.activities.count / (Translation::CHANGES_PER_PAGE * 1.0)).ceil
+      load_activity_page(@activity_query)
 
       respond_to do |format|
         format.html
-        format.js { render 'search_activity' }
+        format.js { render "search_activity" }
       end
     end
 
     def search_activity
-      @translations_changes = ActivityQuery.new(params[:activity_query]).activities.offset(Translation::CHANGES_PER_PAGE * (@page - 1)).limit(Translation::CHANGES_PER_PAGE)
-      @total_pages =  (ActivityQuery.new(params[:activity_query]).activities.count / (Translation::CHANGES_PER_PAGE * 1.0)).ceil
-      
+      load_activity_page(ActivityQuery.new(params[:activity_query]))
+
       respond_to do |format|
         format.js
       end
     end
 
+    # POST /manage_translations
     def manage
-      # if locale is all then send no locale
-      locale = params[:locale] == 'all' ? nil : params[:locale]
-      TranslationCenter.send params[:manage_action], locale
+      return head(:bad_request) unless MANAGE_ACTIONS.include?(params[:manage_action])
+
+      locale = params[:locale] == "all" ? nil : params[:locale]
+      return head(:bad_request) unless locale.nil? || TranslationCenter.supported_locale?(locale)
+
+      TranslationCenter.public_send(params[:manage_action], locale)
 
       respond_to do |format|
         format.js
       end
     end
 
+    private
+
+    def require_supported_lang
+      head :bad_request unless TranslationCenter.supported_locale?(params[:lang])
+    end
+
+    def load_activity_page(query)
+      activities = query.activities
+      @translations_changes = activities.offset(Translation::CHANGES_PER_PAGE * (@page - 1)).limit(Translation::CHANGES_PER_PAGE)
+      @total_pages = (activities.count / Translation::CHANGES_PER_PAGE.to_f).ceil
+    end
   end
 end

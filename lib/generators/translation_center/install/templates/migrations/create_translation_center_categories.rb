@@ -1,4 +1,4 @@
-class CreateTranslationCenterCategories < ActiveRecord::Migration
+class CreateTranslationCenterCategories < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
   def change
     create_table :translation_center_categories do |t|
       t.string :name

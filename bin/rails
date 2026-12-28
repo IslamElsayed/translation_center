@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# Runs Rails commands against the dummy app in spec/dummy.
+
+ENGINE_ROOT = File.expand_path("..", __dir__)
+ENGINE_PATH = File.expand_path("../lib/translation_center/engine", __dir__)
+APP_PATH = File.expand_path("../spec/dummy/config/application", __dir__)
+
+ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+
+require "rails/all"
+require "rails/engine/commands"

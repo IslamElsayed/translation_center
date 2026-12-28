@@ -1,132 +1,105 @@
 module TranslationCenter
-
-  # needed for interpolated translations in I18n
+  # Walks a nested translations hash along a dotted key.
   def self.get_translation_from_hash(key, hash)
-    path = key.split('.')
-    last_step = hash
-    path.each do |step|
-      break if last_step.blank? || !last_step.is_a?(Hash)
-      last_step = last_step[step.to_s.to_sym]
+    key.split(".").reduce(hash) do |level, step|
+      break level unless level.is_a?(Hash) && level.present?
+
+      level[step.to_sym]
     end
-    last_step
   end
 
+  # Every leaf key of a nested translations hash, as dotted names.
   def self.collect_keys(scope, translations)
-    full_keys = []
-    translations.to_a.each do |key, translations|
-      new_scope = scope.dup << key
-      if translations.is_a?(Hash)
-        full_keys += collect_keys(new_scope, translations)
-      else
-        full_keys << new_scope.join('.')
-      end
+    translations.to_a.flat_map do |key, value|
+      new_scope = scope + [key]
+      value.is_a?(Hash) ? collect_keys(new_scope, value) : [new_scope.join(".")]
     end
-    return full_keys
   end
 
-  # gets the translation of a a key in certian lang and inserts it in the db
-  # returns true if the translation was fonud in yaml 
+  # Stores the yaml translation of +translation_key+ in +locale+ in the db.
+  # Returns true if the yaml has a translation for the key.
   def self.yaml2db_key(locale, translation_key, translator, all_yamls)
-    I18n.locale = locale
-    translation = TranslationCenter::Translation.find_or_initialize_by(translation_key_id: translation_key.id, lang: locale.to_s, translator_id: translator.id)
-    translation.translator_type = TranslationCenter::CONFIG['translator_type']
-    
-    # get the translation for this key from the yamls
+    translation = Translation.find_or_initialize_by(translation_key_id: translation_key.id, lang: locale.to_s,
+                                                    translator_id: translator.id,
+                                                    translator_type: CONFIG["translator_type"])
     value = get_translation_from_hash(translation_key.name, all_yamls[locale])
 
-    # if the value is not empty and is different from the existing value the update
-    if value.is_a? Proc
+    if value.is_a?(Proc)
       puts "proc removed for key #{translation_key.name}"
       translation.destroy unless translation.new_record?
-    elsif !value.blank? && value != translation.value
-      translation.update_attribute(:value, value)
-      # accept this yaml translation
-      translation.accept if TranslationCenter::CONFIG['yaml2db_translations_accepted']
+      false
+    elsif value.blank?
+      false
+    else
+      if value != translation.value
+        translation.update_attribute(:value, value)
+        translation.accept if CONFIG["yaml2db_translations_accepted"]
+      end
       true
     end
   end
 
-  # takes array of keys and creates/updates the keys in the db with translations in the given locales
+  # Creates the keys in the db and stores their translations in +locales+.
   def self.yaml2db_keys(keys, translator, locales, all_yamls)
-    # initialize stats variables
     new_keys = 0
-    missing_keys = locales.inject({}) do |memo, lang|
-      memo[lang] = 0
-      memo
-    end
+    missing_keys = locales.index_with(0)
 
-    # for each key create it in the db if it doesn't exist, and add its translation to
-    # the db in every locale
     keys.each do |key|
-      translation_key = TranslationCenter::TranslationKey.find_or_initialize_by(name: key)
+      translation_key = TranslationKey.find_or_initialize_by(name: key)
       if translation_key.new_record?
         translation_key.save
         new_keys += 1
       end
 
-      # for each locale create/update its translation
       locales.each do |locale|
-        missing_keys[locale] += 1 unless self.yaml2db_key(locale, translation_key, translator, all_yamls)
+        missing_keys[locale] += 1 unless yaml2db_key(locale, translation_key, translator, all_yamls)
       end
-
     end
 
     puts "found new #{new_keys} key(s)"
     missing_keys.each do |locale, count|
-      puts "missing #{count} translation(s) for #{locale}" if count > 0
+      puts "missing #{count} translation(s) for #{locale}" if count.positive?
     end
   end
 
-  # take the yaml translations and update the db with them
-  def self.yaml2db(locale=nil)
+  # Imports the app's yaml translations into the db.
+  def self.yaml2db(locale = nil)
+    translator = prepare_translator
 
-    # prepare translator by creating the translator if he doesn't exist
-    translator = TranslationCenter.prepare_translator
-
-    # if couldn't create translator then print error msg and quit
     if translator.blank?
-      puts "ERROR: Unable to create default translator with #{TranslationCenter::CONFIG['identifier_type']} = #{TranslationCenter::CONFIG['yaml_translator_identifier']}"
+      puts "ERROR: Unable to create default translator with #{CONFIG['identifier_type']} = #{CONFIG['yaml_translator_identifier']}"
       puts "Create this user manually and run the rake again"
       return false
     end
 
-    # Make sure we've loaded the translations
     I18n.backend.send(:init_translations)
-    puts "#{I18n.available_locales.size} #{I18n.available_locales.size == 1 ? 'locale' : 'locales'} available: #{I18n.available_locales.join(', ')}"
+    puts "#{I18n.available_locales.size} #{'locale'.pluralize(I18n.available_locales.size)} available: #{I18n.available_locales.join(', ')}"
 
-    # Get all keys from all locales
     all_yamls = I18n.backend.send(:translations)
-    all_keys = all_yamls.collect do |check_locale, translations|
-      collect_keys([], translations).sort
-    end.flatten.uniq
-    puts "#{all_keys.size} #{all_keys.size == 1 ? 'unique key' : 'unique keys'} found."
+    all_keys = all_yamls.flat_map { |_locale, translations| collect_keys([], translations) }.uniq.sort
+    puts "#{all_keys.size} unique #{'key'.pluralize(all_keys.size)} found."
 
     locales = locale.blank? ? I18n.available_locales : [locale.to_sym]
-
-    # create records for all keys that exist in the yaml
     yaml2db_keys(all_keys, translator, locales, all_yamls)
   end
 
-  def self.db2yaml(locale=nil)
+  # Writes the accepted db translations to config/locales/<locale>.yml.
+  def self.db2yaml(locale = nil)
     locales = locale.blank? ? I18n.available_locales : [locale.to_sym]
 
-    # for each locale build a hash for the translations and write to file
-    locales.each do |locale|
+    locales.each do |current|
       result = {}
-      I18n.locale = locale
-      puts "Started exporting translations in #{locale}"
-      TranslationCenter::TranslationKey.translated(locale).each do |key|
-        begin
-          key.add_to_hash(result, locale)  
-        rescue
-          puts "Error writing key: #{key.name} to yaml for #{locale}"
-        end
+      puts "Started exporting translations in #{current}"
+      TranslationKey.translated(current).find_each do |key|
+        key.add_to_hash(result, current)
+      rescue StandardError => e
+        puts "Error writing key: #{key.name} to yaml for #{current} (#{e.message})"
       end
-      File.open("config/locales/#{locale.to_s}.yml", 'w') do |file|
-        file.write({locale.to_s => result}.ya2yaml)
-      end
-      puts "Done exporting translations of #{locale} to #{locale.to_s}.yml"
-    end 
-  end
 
+      path = Rails.root.join("config", "locales", "#{current}.yml")
+      FileUtils.mkdir_p(path.dirname)
+      File.write(path, { current.to_s => result }.to_yaml)
+      puts "Done exporting translations of #{current} to #{path.basename}"
+    end
+  end
 end

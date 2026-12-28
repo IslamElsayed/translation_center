@@ -17,8 +17,7 @@
             %span.icon-bar
             %span.icon-bar
           %a.brand{:href => root_url}
-            = favicon_link_tag
-            = Rails.application.class.parent_name
+            = Rails.application.class.module_parent_name
             %em.center_title
               = t('translation_center.translation_center')
           .nav-collapse.collapse.navbar-responsive-collapse
@@ -61,7 +60,7 @@
             
             %ul.nav.pull-right
               %li
-                = link_to t('translation_center.back_to_app'), main_app.root_path, target: Rails.application.class.parent_name
+                = link_to t('translation_center.back_to_app'), main_app.root_path, target: Rails.application.class.module_parent_name
     - if flash[:alert] 
       .alert.alert-error
         %button{ type: 'button', class: 'close', 'data-dismiss' => 'alert' }
